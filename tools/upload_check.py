@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checker for apps uploaded through the Curie Store developer dashboard.
+"""Checker for apps uploaded through the Rocurity Store developer dashboard.
 
 Three separate steps, so the step that opens the untrusted APK never sees a secret:
   fetch    (has the secret)  get the submission from the store backend, mark it "checking"
@@ -23,7 +23,7 @@ ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 def api(method, path, body=None):
     base = os.environ["STORE_API_URL"].rstrip("/")
     req = urllib.request.Request(base + path, method=method, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"X-Internal-Secret": os.environ["INTERNAL_SECRET"], "Content-Type": "application/json", "User-Agent": "curie-store-checker"})
+                                 headers={"X-Internal-Secret": os.environ["INTERNAL_SECRET"], "Content-Type": "application/json", "User-Agent": "rocurity-store-checker"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, json.loads(r.read() or b"{}")
@@ -66,7 +66,7 @@ def cmd_fetch(a):
 def download(url, dest, expected):
     """Download exactly `expected` bytes from the public bucket. Returns the sha256."""
     h = hashlib.sha256()
-    req = urllib.request.Request(url, headers={"User-Agent": "curie-store-checker"})
+    req = urllib.request.Request(url, headers={"User-Agent": "rocurity-store-checker"})
     got = 0
     with urllib.request.urlopen(req, timeout=120) as r, open(dest, "wb") as f:
         while True:

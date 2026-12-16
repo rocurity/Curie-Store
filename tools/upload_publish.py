@@ -21,7 +21,7 @@ MAX = {"apk": 150 * 1024 * 1024, "icon": 1024 * 1024, "shot": 3 * 1024 * 1024}
 def api(method, path, body=None):
     base = os.environ["STORE_API_URL"].rstrip("/")
     req = urllib.request.Request(base + path, method=method, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"X-Internal-Secret": os.environ["INTERNAL_SECRET"], "Content-Type": "application/json", "User-Agent": "curie-store-publisher"})
+                                 headers={"X-Internal-Secret": os.environ["INTERNAL_SECRET"], "Content-Type": "application/json", "User-Agent": "rocurity-store-publisher"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, json.loads(r.read() or b"{}")
@@ -78,7 +78,7 @@ def cmd_download(a):
             if not host or (u.scheme != "https" and os.environ.get("CURIE_TEST") != "1") or (u.hostname or "").lower() != host:
                 sys.exit("A download link is not in the store's storage")
             h, got, first = hashlib.sha256(), 0, b""
-            with urllib.request.urlopen(urllib.request.Request(f["downloadUrl"], headers={"User-Agent": "curie-store-publisher"}), timeout=120) as r, open(dest, "wb") as fh:
+            with urllib.request.urlopen(urllib.request.Request(f["downloadUrl"], headers={"User-Agent": "rocurity-store-publisher"}), timeout=120) as r, open(dest, "wb") as fh:
                 while True:
                     chunk = r.read(1 << 20)
                     if not chunk:

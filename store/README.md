@@ -1,4 +1,4 @@
-# Curie Store
+# Rocurity Store
 
 - `store/` the store website (index.html) and its app list (store.json, icons/)
 - `dev/` the developer portal

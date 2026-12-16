@@ -1,0 +1,16 @@
+{
+  "name": "rocurity-store-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create rocurity-store",
+    "db:init": "wrangler d1 execute rocurity-store --remote --file=schema.sql",
+    "test": "node test/run.mjs"
+  },
+  "devDependencies": {
+    "miniflare": "^3.20240909.0",
+    "wrangler": "^3.78.0"
+  }
+}

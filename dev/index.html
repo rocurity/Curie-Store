@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Curie Developers</title>
+<title>Rocurity Developers</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
@@ -92,7 +92,7 @@ dialog::backdrop{background:rgba(8,12,24,.6)}
 <div id="app"></div>
 <div id="toasts" aria-live="polite"></div>
 <script>
-const CFG={PUBLISH:'https://rocurity--56bf8ed8ca1f11f1a62d1607ee4eb77e.web.val.run',CURIE:'https://rocurity--40be21cebf4011f199401607ee4eb77e.web.val.run',STORE:'https://rocurity--d6f12a7ac46211f19d8c1607ee4eb77e.web.val.run',SIGNUP:'https://curie-id-c579e.web.app'};
+const CFG={PUBLISH:'https://rocurity--56bf8ed8ca1f11f1a62d1607ee4eb77e.web.val.run',CURIE:'https://rocurity--40be21cebf4011f199401607ee4eb77e.web.val.run',STORE:'https://rocurity-store-api.rocurity.workers.dev',SIGNUP:'https://curie-id-c579e.web.app'};
 const MB=1048576,LIM={apk:150*MB,icon:1*MB,shot:3*MB},CATS=['tools','productivity','media','games','social','education','security'];
 const SENSITIVE=['CAMERA','RECORD_AUDIO','READ_SMS','SEND_SMS','RECEIVE_SMS','READ_CONTACTS','WRITE_CONTACTS','READ_CALL_LOG','CALL_PHONE','READ_PHONE_STATE','ACCESS_FINE_LOCATION','ACCESS_BACKGROUND_LOCATION','SYSTEM_ALERT_WINDOW','REQUEST_INSTALL_PACKAGES','BIND_ACCESSIBILITY_SERVICE','MANAGE_EXTERNAL_STORAGE','QUERY_ALL_PACKAGES','READ_EXTERNAL_STORAGE'];
 const STATUS={queued:'Checking',checking:'Checking',review:'Waiting for approval',publishing:'Publishing',live:'Live',failed:'Needs attention'};
@@ -217,7 +217,7 @@ function counted(el,max){const c=h('span',{class:'count'},'');const upd=()=>{c.t
 // ---------- Curie ID sign-in ----------
 function signInView(note){
   const wrap=h('div',{class:'wrap signin'});
-  const draw=(...kids)=>{wrap.replaceChildren(h('div',{class:'brand'},'Curie Developers'),...kids)};
+  const draw=(...kids)=>{wrap.replaceChildren(h('div',{class:'brand'},'Rocurity Developers'),...kids)};
   const form=()=>{
     const id=h('input',{type:'text',placeholder:'Curie ID or username',autocomplete:'username',autocapitalize:'none','aria-label':'Curie ID or username'});
     const pw=h('input',{type:'password',placeholder:'Password',autocomplete:'current-password','aria-label':'Password'});
@@ -258,7 +258,7 @@ function signInView(note){
 
 // ---------- layout ----------
 function shell(content){
-  const nav=h('header',{},h('div',{class:'wrap bar-h'},h('a',{class:'brand',href:'#/'},'Curie Developers'),
+  const nav=h('header',{},h('div',{class:'wrap bar-h'},h('a',{class:'brand',href:'#/'},'Rocurity Developers'),
     h('div',{class:'user'},S.admin?h('span',{class:'badge'},'Owner'):'',h('span',{},S.me.displayName||S.me.username||S.me.curieId),
       h('a',{class:'btn ghost small',href:'../store/'},'Store'),h('button',{class:'ghost small',onclick:()=>signOut()},'Sign out'))));
   return h('div',{},nav,h('main',{class:'wrap',id:'main'},content))}

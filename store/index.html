@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Curie Store</title>
+<title>Rocurity Store</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
@@ -81,7 +81,7 @@ code{display:block;font:12px/1.5 ui-monospace,monospace;color:var(--mute);word-b
   <div class="head">
     <div class="brand">
       <svg viewBox="0 0 32 32" fill="none" stroke="var(--blue)" stroke-width="2" aria-hidden="true"><ellipse cx="16" cy="16" rx="13" ry="5"/><ellipse cx="16" cy="16" rx="13" ry="5" transform="rotate(60 16 16)"/><ellipse cx="16" cy="16" rx="13" ry="5" transform="rotate(120 16 16)"/><circle cx="16" cy="16" r="2.5" fill="var(--blue)" stroke="none"/></svg>
-      Curie Store
+      Rocurity Store
     </div>
     <label class="search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="m14 14 4 4"/></svg>
       <input id="q" type="search" placeholder="Search" aria-label="Search apps"></label>
@@ -112,7 +112,7 @@ function icon(a){
 const CATS=['tools','productivity','media','games','social','education','security'];
 const cap=t=>t[0].toUpperCase()+t.slice(1);
 let apps=[],cat='';
-const STORE_API='https://rocurity--d6f12a7ac46211f19d8c1607ee4eb77e.web.val.run';
+const STORE_API='https://rocurity-store-api.rocurity.workers.dev';
 const SA={stats:{}},wish=new Set();let sheetRefresh=null;
 async function sapi(path,opts={}){
   const headers={...(opts.body?{'Content-Type':'application/json'}:{}),...(cid.me?{Authorization:'Bearer '+cid.me.token}:{})};
@@ -220,7 +220,7 @@ function cidPaint(){const b=$('acct');
   else{b.className='acct';b.textContent='Sign in';b.setAttribute('aria-label','Sign in')}}
 function cidSignIn(){
   const verifier=rndU(48),state=rndU(16);
-  sessionStorage.setItem('curieStore',JSON.stringify({verifier,state}));
+  sessionStorage.setItem('rocurityStore',JSON.stringify({verifier,state}));
   s256(verifier).then(challenge=>{
     const u=new URL(CURIE_PAGES+'/authorize.html');
     u.search=new URLSearchParams({client_id:CURIE_CLIENT,redirect_uri:CURIE_REDIRECT,
@@ -228,8 +228,8 @@ function cidSignIn(){
     location.href=u.toString()});
 }
 async function cidFinish(code,state){
-  const saved=JSON.parse(sessionStorage.getItem('curieStore')||'null');
-  sessionStorage.removeItem('curieStore');
+  const saved=JSON.parse(sessionStorage.getItem('rocurityStore')||'null');
+  sessionStorage.removeItem('rocurityStore');
   if(!saved||saved.state!==state)throw new Error('This sign-in did not start from this store. Please try again.');
   const t=await fetch(CURIE_API+'/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:new URLSearchParams({grant_type:'authorization_code',code,redirect_uri:CURIE_REDIRECT,client_id:CURIE_CLIENT,code_verifier:saved.verifier})})
@@ -250,7 +250,14 @@ function cidAccount(){
 
 // Coming back from Curie ID with a code, or a normal visit
 const qp=new URLSearchParams(location.search);
-if(qp.get('code')){
+if((qp.get('state')||'').startsWith('app-')&&(qp.get('code')||qp.get('error'))){
+  /* The Rocurity Store Android app started this sign-in: hand the result back to the app. Nothing is kept here. */
+  const back='rocuritystore://auth'+location.search;
+  document.body.replaceChildren(h('main',{style:{font:'16px system-ui,sans-serif',textAlign:'center',padding:'64px 24px'}},
+    h('h2',{},'Returning to Rocurity Store…'),
+    h('p',{},h('a',{href:back,style:{display:'inline-block',padding:'12px 22px',borderRadius:'12px',background:'#2563eb',color:'#fff',textDecoration:'none',fontWeight:'600'}},'Open Rocurity Store'))));
+  location.replace(back);
+}else if(qp.get('code')){
   history.replaceState(null,'',location.pathname);
   cidFinish(qp.get('code'),qp.get('state')||'')
     .then(()=>{cidPaint();afterAuth()})

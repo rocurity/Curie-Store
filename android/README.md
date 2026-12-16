@@ -1,4 +1,4 @@
-# Curie Store (Android)
+# Rocurity Store (Android)
 
     cd android
     ~/gradle-8.7/bin/gradle assembleDebug

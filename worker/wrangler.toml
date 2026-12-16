@@ -1,0 +1,15 @@
+name = "rocurity-store-api"
+main = "src/index.js"
+compatibility_date = "2024-09-23"
+
+# After `npm run db:create`, paste the database_id it prints here.
+[[d1_databases]]
+binding = "DB"
+database_name = "rocurity-store"
+database_id = "e3e5172e-974f-4f37-8454-95a18187e265"
+
+[vars]
+# Curie ID (already on Cloudflare). Tokens are checked against its /oauth/userinfo.
+CURIE_API = "https://curie-id.rocurity.workers.dev"
+# Used to refuse ratings for apps that are not in the store. Fails open if it cannot be fetched.
+STORE_JSON_URL = "https://rocurity.github.io/Curie-Store/store/store.json"

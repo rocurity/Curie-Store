@@ -4,13 +4,14 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.text.InputFilter
-import android.text.InputType
+import android.util.Base64
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.Toast
 import org.json.JSONObject
-import java.util.UUID
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 /** The signed-in Curie ID account, kept on this phone. */
 class Session(ctx: Context) {
@@ -20,13 +21,6 @@ class Session(ctx: Context) {
     var name: String = p.getString("name", "") ?: ""; private set
     var username: String = p.getString("username", "") ?: ""; private set
     val signedIn: Boolean get() = token != null
-
-    val deviceId: String
-        get() {
-            var d = p.getString("device", null)
-            if (d == null) { d = "curie-store-android-" + UUID.randomUUID(); p.edit().putString("device", d).apply() }
-            return d
-        }
 
     fun set(token: String, curieId: String, name: String, username: String) {
         this.token = token; this.curieId = curieId; this.name = name; this.username = username
@@ -44,10 +38,19 @@ class Session(ctx: Context) {
     }
 }
 
-/** Curie ID sign-in: password, new-device approval, or an emailed code. */
+/**
+ * Curie ID sign-in (OAuth + PKCE), the same way the Rocurity Store website does it.
+ *
+ *   1. The app opens Curie ID's sign-in page in the browser.
+ *   2. Curie ID sends the browser back to the store page with a one-time code.
+ *   3. The store page hands the code to this app as rocuritystore://auth?code=...&state=...
+ *   4. The app swaps the code for a token. The password never touches this app.
+ *
+ * The store website is the redirect target on purpose: it is already registered with Curie ID
+ * as client "rocurity-store", so nothing has to change on the Curie ID side.
+ */
 class AuthUi(private val a: Activity, private val s: Session, private val pal: Pal, private val changed: () -> Unit) {
-    @Volatile private var alive = false
-    @Volatile private var done = false
+    private val prefs = a.getSharedPreferences("curie", Context.MODE_PRIVATE)
     private var sheet: Sheet? = null
 
     fun open() { if (s.signedIn) account() else signIn() }
@@ -56,127 +59,98 @@ class AuthUi(private val a: Activity, private val s: Session, private val pal: P
         sheet?.dismiss()
         val sh = Sheet(a, pal)
         sheet = sh
-        alive = true
-        done = false
-        sh.onDismiss { alive = false }
         sh.show()
         return sh
     }
 
     private fun title(t: String) = a.label(t, 20f, pal.ink, true)
 
+    private fun b64u(b: ByteArray) = Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    private fun rnd(n: Int) = b64u(ByteArray(n).also { SecureRandom().nextBytes(it) })
+    private fun s256(t: String) = b64u(MessageDigest.getInstance("SHA-256").digest(t.toByteArray(Charsets.US_ASCII)))
+
     private fun signIn() {
         val sh = fresh()
-        val id = a.input("Curie ID or username", pal)
-        val pw = a.input("Password", pal, password = true)
         val err = a.label("", 13f, pal.bad)
-        val go = a.button("Sign in", pal)
+        val go = a.button("Continue with Curie ID", pal)
         val create = a.label("Create a Curie ID", 14f, pal.blue).apply {
             gravity = Gravity.CENTER
             setPadding(0, a.dp(8), 0, a.dp(8))
-            setOnClickListener { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Cfg.CURIE_SIGNUP))) }
+            setOnClickListener { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Cfg.CURIE_PAGES))) }
         }
         go.setOnClickListener {
-            val ident = id.text.toString().trim().lowercase()
-            val pass = pw.text.toString()
-            if (ident.isEmpty() || pass.isEmpty()) { err.text = "Enter your Curie ID or username, and password"; return@setOnClickListener }
-            go.isEnabled = false; go.text = "Signing in"; err.text = ""
-            Thread {
-                val r = try {
-                    Net.call("POST", Cfg.CURIE_API + "/login",
-                        JSONObject().put("identifier", ident).put("password", pass).put("deviceId", s.deviceId))
-                } catch (e: Exception) { null }
-                a.runOnUiThread {
-                    pw.setText("")
-                    when {
-                        r == null -> { err.text = "Could not reach Curie ID. Check your connection."; go.isEnabled = true; go.text = "Sign in" }
-                        r.code == 202 -> waitForApproval(sh, r.json)
-                        r.ok -> finish(sh, r.json)
-                        else -> { err.text = r.error.ifEmpty { "Sign-in failed" }; go.isEnabled = true; go.text = "Sign in" }
-                    }
-                }
-            }.start()
+            try { startBrowser(sh) } catch (e: Exception) { err.text = "Could not open the browser" }
         }
         sh.add(title("Sign in with Curie ID"))
-        sh.add(id, 14); sh.add(pw, 10); sh.add(err, 8); sh.add(go, 6); sh.add(create, 10)
+        sh.add(a.label("You sign in on Curie ID's own page, then come straight back here.", 14f, pal.mute), 8)
+        sh.add(err, 8); sh.add(go, 14); sh.add(create, 10)
     }
 
-    private fun waitForApproval(sh: Sheet, info: JSONObject) {
-        val approvalId = info.str("approvalId")
+    private fun startBrowser(sh: Sheet) {
+        val verifier = rnd(48)
+        val state = "app-" + rnd(16) // the store page sees "app-" and bounces the code back to this app
+        prefs.edit().putString("pkce_verifier", verifier).putString("pkce_state", state).apply()
+        val u = Uri.parse(Cfg.CURIE_PAGES + "/authorize.html").buildUpon()
+            .appendQueryParameter("client_id", Cfg.CURIE_CLIENT)
+            .appendQueryParameter("redirect_uri", Cfg.STORE_BASE)
+            .appendQueryParameter("code_challenge", s256(verifier))
+            .appendQueryParameter("code_challenge_method", "S256")
+            .appendQueryParameter("state", state)
+            .build()
         sh.clear()
-        val err = a.label("", 13f, pal.bad)
-        sh.add(title("Approve sign-in"))
+        sh.add(title("Finish in your browser"))
         sh.add(ProgressBar(a), 16)
-        sh.add(a.label("Approve this sign-in on a device where you are already signed in to Curie ID.", 14f, pal.mute), 8)
-        sh.add(err, 8)
-        if (info.optBoolean("emailFallback")) {
-            sh.add(a.button("Email me a code instead", pal, false).apply { setOnClickListener { emailCode(sh, approvalId) } }, 12)
-        }
-        if (info.optBoolean("autoEmail")) { emailCode(sh, approvalId); return }
-        val t0 = System.currentTimeMillis()
-        Thread {
-            while (alive && System.currentTimeMillis() - t0 < 300_000) {
-                try {
-                    val r = Net.call("GET", Cfg.CURIE_API + "/login/status/" + approvalId)
-                    val st = r.json.str("status")
-                    if (st == "approved") { a.runOnUiThread { finish(sh, r.json) }; return@Thread }
-                    if (st == "denied") { a.runOnUiThread { err.text = "The sign-in was denied or expired." }; return@Thread }
-                } catch (_: Exception) { }
-                Thread.sleep(2500)
-            }
-        }.start()
+        sh.add(a.label("Sign in with Curie ID in the browser. You will come back here automatically.", 14f, pal.mute), 8)
+        a.startActivity(Intent(Intent.ACTION_VIEW, u))
     }
 
-    private fun emailCode(sh: Sheet, approvalId: String) {
-        sh.clear()
-        val msg = a.label("Sending code", 14f, pal.mute)
-        val code = a.input("6-digit code", pal).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            filters = arrayOf(InputFilter.LengthFilter(6))
+    /** Called with rocuritystore://auth?code=...&state=... Returns true if the link was a Curie ID sign-in. */
+    fun handleCallback(uri: Uri?): Boolean {
+        if (uri == null || uri.scheme != Cfg.AUTH_SCHEME || uri.host != "auth") return false
+        val verifier = prefs.getString("pkce_verifier", null)
+        val state = prefs.getString("pkce_state", null)
+        prefs.edit().remove("pkce_verifier").remove("pkce_state").apply() // one try per sign-in
+        val code = uri.getQueryParameter("code")
+        val error = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
+        when {
+            verifier == null || state == null || uri.getQueryParameter("state") != state -> fail("This sign-in did not start from this app. Please try again.")
+            error != null -> fail(error)
+            code.isNullOrEmpty() -> fail("Sign-in failed")
+            else -> exchange(code, verifier)
         }
-        val err = a.label("", 13f, pal.bad)
-        val go = a.button("Verify", pal)
-        sh.add(title("Enter code")); sh.add(msg, 8); sh.add(code, 12); sh.add(err, 8); sh.add(go, 8)
-        Thread {
-            val r = try {
-                Net.call("POST", Cfg.CURIE_API + "/login/email-code/send", JSONObject().put("approvalId", approvalId))
-            } catch (e: Exception) { null }
-            a.runOnUiThread {
-                msg.text = when {
-                    r != null && r.ok -> "We sent a code to " + r.json.str("maskedEmail").ifEmpty { "your email" }
-                    r != null && r.error.isNotEmpty() -> r.error
-                    else -> "Could not send the code"
-                }
-            }
-        }.start()
-        go.setOnClickListener {
-            go.isEnabled = false; err.text = ""
-            Thread {
-                val r = try {
-                    Net.call("POST", Cfg.CURIE_API + "/login/email-code/verify",
-                        JSONObject().put("approvalId", approvalId).put("code", code.text.toString().trim()))
-                } catch (e: Exception) { null }
-                a.runOnUiThread {
-                    if (r != null && r.ok) finish(sh, r.json)
-                    else { err.text = r?.error?.ifEmpty { "Could not verify the code" } ?: "Could not verify the code"; go.isEnabled = true }
-                }
-            }.start()
+        return true
+    }
+
+    private fun fail(msg: String) {
+        a.runOnUiThread {
+            sheet?.dismiss()
+            Toast.makeText(a, msg, Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun finish(sh: Sheet, j: JSONObject) {
-        if (done) return
-        done = true
-        val token = j.str("accessToken")
-        val curieId = j.str("curieId")
+    private fun exchange(code: String, verifier: String) {
         Thread {
-            var name = ""
-            var user = ""
             try {
-                val r = Net.call("GET", Cfg.CURIE_API + "/me", null, token)
-                if (r.ok) { name = r.json.str("displayName"); user = r.json.str("username") }
-            } catch (_: Exception) { }
-            a.runOnUiThread { s.set(token, curieId, name, user); sh.dismiss(); changed() }
+                val t = Net.form(Cfg.CURIE_API + "/oauth/token", mapOf(
+                    "grant_type" to "authorization_code",
+                    "code" to code,
+                    "redirect_uri" to Cfg.STORE_BASE,
+                    "client_id" to Cfg.CURIE_CLIENT,
+                    "code_verifier" to verifier,
+                ))
+                val token = t.json.str("access_token")
+                if (!t.ok || token.isEmpty()) { fail(t.error.ifEmpty { "Sign-in failed" }); return@Thread }
+                val me = Net.call("GET", Cfg.CURIE_API + "/oauth/userinfo", null, token)
+                if (!me.ok) { fail("Sign-in failed"); return@Thread }
+                val name = me.json.str("name").ifEmpty { me.json.str("preferred_username") }
+                a.runOnUiThread {
+                    s.set(token, me.json.str("sub"), name, me.json.str("preferred_username"))
+                    sheet?.dismiss()
+                    changed()
+                }
+            } catch (e: Exception) {
+                fail("Could not reach Curie ID. Check your connection.")
+            }
         }.start()
     }
 
@@ -186,10 +160,14 @@ class AuthUi(private val a: Activity, private val s: Session, private val pal: P
         sh.add(a.label((if (s.username.isNotEmpty()) "@${s.username} · " else "") + s.curieId, 14f, pal.mute), 4)
         val row = LinearLayout(a)
         row.addView(a.button("Manage", pal, false).apply {
-            setOnClickListener { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Cfg.CURIE_SIGNUP))) }
+            setOnClickListener { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Cfg.CURIE_PAGES + "/account.html"))) }
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = a.dp(10) })
         row.addView(a.button("Sign out", pal).apply {
-            setOnClickListener { s.clear(); sh.dismiss(); changed() }
+            setOnClickListener {
+                val t = s.token
+                if (t != null) Thread { try { Net.call("POST", Cfg.CURIE_API + "/auth/logout", null, t) } catch (_: Exception) { } }.start()
+                s.clear(); sh.dismiss(); changed()
+            }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         sh.add(row, 18)
     }

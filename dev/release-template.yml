@@ -1,9 +1,9 @@
-# Curie Store release template.
+# Rocurity Store release template.
 # Save this file in your app's repo as .github/workflows/release.yml
 #
 # Every time you push a version tag (for example: git tag v1.2.0 && git push --tags)
 # it builds your app, signs it with YOUR release key, and publishes a GitHub release
-# with the signed APK attached. Curie Store then picks the new version up on its own,
+# with the signed APK attached. Rocurity Store then picks the new version up on its own,
 # within a few hours, as long as the version code is higher and the same key is used.
 #
 # One-time setup: in your repo go to Settings > Secrets and variables > Actions
@@ -15,7 +15,7 @@
 #
 # Change APP_MODULE if your app module is not called "app".
 
-name: Release to Curie Store
+name: Release to Rocurity Store
 
 on:
   push:

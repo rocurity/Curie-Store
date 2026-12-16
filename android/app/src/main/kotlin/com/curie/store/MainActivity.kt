@@ -60,7 +60,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pal.bg) }
 
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(14), dp(16), dp(8)) }
-        head.addView(label("Curie Store", 22f, pal.ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(label("Rocurity Store", 22f, pal.ink, true), LinearLayout.LayoutParams(0, -2, 1f))
         accountBtn = label("", 14f, pal.ink).apply {
             gravity = Gravity.CENTER
             minimumWidth = dp(40)
@@ -107,6 +107,14 @@ class MainActivity : Activity() {
         loadStore()
         loadStats()
         verifySession()
+        auth.handleCallback(intent?.data)
+    }
+
+    /** Curie ID sends the browser back to rocuritystore://auth, which lands here. */
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        setIntent(i)
+        auth.handleCallback(i.data)
     }
 
     @Suppress("DEPRECATION")
@@ -150,11 +158,13 @@ class MainActivity : Activity() {
 
     private fun verifySession() {
         if (!session.signedIn) return
+        val used = session.token
         Thread {
             try {
-                val r = Net.call("GET", Cfg.CURIE_API + "/me", null, session.token)
-                if (r.code == 401) runOnUiThread { session.clear(); authChanged() }
-                else if (r.ok) runOnUiThread { session.setNames(r.json.str("displayName"), r.json.str("username")); authChanged() }
+                val r = Net.call("GET", Cfg.CURIE_API + "/oauth/userinfo", null, used)
+                // An old pre-OAuth sign-in is refused here and the person signs in again; never clear a newer one.
+                if (r.code == 401) runOnUiThread { if (session.token == used) { session.clear(); authChanged() } }
+                else if (r.ok) runOnUiThread { session.setNames(r.json.str("name"), r.json.str("preferred_username")); authChanged() }
             } catch (_: Exception) { }
         }.start()
     }
@@ -292,7 +302,7 @@ class MainActivity : Activity() {
             if (busy) return@setOnClickListener
             if (action == "Open") { packageManager.getLaunchIntentForPackage(app.id)?.let { startActivity(it) }; return@setOnClickListener }
             if (!packageManager.canRequestPackageInstalls()) {
-                Toast.makeText(this, "Allow installs from Curie Store, then tap again", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Allow installs from Rocurity Store, then tap again", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
                 return@setOnClickListener
             }
