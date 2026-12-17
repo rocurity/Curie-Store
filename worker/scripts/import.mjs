@@ -1,4 +1,4 @@
-// Turn an export of the old Val Town data into SQL for D1.
+// Turn an export of earlier ratings, wishlists and installs into SQL for D1.
 //
 //   node scripts/import.mjs export.json > import.sql
 //   npx wrangler d1 execute rocurity-store --remote --file=import.sql

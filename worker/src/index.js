@@ -1,6 +1,5 @@
 // Rocurity Store API on Cloudflare Workers + D1.
-// Replaces the Val Town "store" val. Same routes, same JSON, so the web store, the
-// Android app and the developer portal only need a new base URL.
+// The web store, the Android app and the developer console all talk to this one API.
 //
 //   GET    /stats                        -> { apps: { [id]: { rating, ratings, installs } } }
 //   GET    /apps/:id                     -> { rating, ratings, installs, [mine, wishlisted when signed in] }
@@ -13,73 +12,11 @@
 //
 // Sign-in is Curie ID: the Bearer token is checked against Curie ID's /oauth/userinfo.
 
+import { HttpError, CORS, json, whoAmI, requireUser, readBody } from "./common.js";
+import { handlePublish, sweep } from "./publish.js";
+
 const ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const MAX_REVIEW = 500;
-
-const CORS = {
-  "Access-Control-Allow-Origin": "*", // Bearer tokens, no cookies
-  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type",
-  "Access-Control-Max-Age": "86400",
-};
-
-const json = (data, status = 200, extra = {}) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...CORS, ...extra },
-  });
-
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
-
-// ---- Curie ID ----------------------------------------------------------------------------
-
-// Per-isolate cache so a burst of requests from one person makes one userinfo call.
-const sessions = new Map(); // token -> { exp, user }
-const SESSION_TTL_MS = 60_000;
-
-async function whoAmI(request, env) {
-  const h = request.headers.get("Authorization") || "";
-  const m = /^Bearer\s+(\S{10,4096})$/i.exec(h);
-  if (!m) return null;
-  const token = m[1];
-
-  const hit = sessions.get(token);
-  if (hit && hit.exp > Date.now()) return hit.user;
-  sessions.delete(token);
-
-  let r;
-  try {
-    r = await fetch(env.CURIE_API.replace(/\/+$/, "") + "/oauth/userinfo", {
-      headers: { Authorization: "Bearer " + token, Accept: "application/json" },
-    });
-  } catch {
-    throw new HttpError(503, "Curie ID is not reachable right now. Try again in a moment.");
-  }
-  if (r.status === 401 || r.status === 403) return null;
-  if (!r.ok) throw new HttpError(503, "Curie ID is not reachable right now. Try again in a moment.");
-
-  const u = await r.json().catch(() => ({}));
-  if (!u || !u.sub) return null;
-  const user = {
-    id: String(u.sub),
-    name: String(u.name || u.preferred_username || "Rocurity user").slice(0, 80),
-    username: String(u.preferred_username || ""),
-  };
-  if (sessions.size > 500) sessions.clear();
-  sessions.set(token, { exp: Date.now() + SESSION_TTL_MS, user });
-  return user;
-}
-
-async function requireUser(request, env) {
-  const u = await whoAmI(request, env);
-  if (!u) throw new HttpError(401, "Sign in with Curie ID first");
-  return u;
-}
 
 // ---- helpers -----------------------------------------------------------------------------
 
@@ -113,17 +50,6 @@ async function statFor(env, id) {
   const r = await env.DB.prepare("SELECT COUNT(*) AS n, AVG(stars) AS avg FROM ratings WHERE app_id = ?1").bind(id).first();
   const i = await env.DB.prepare("SELECT COUNT(*) AS n FROM installs WHERE app_id = ?1").bind(id).first();
   return { rating: round1(r.avg), ratings: r.n || 0, installs: i.n || 0 };
-}
-
-async function readBody(request) {
-  const text = await request.text();
-  if (text.length > 4096) throw new HttpError(413, "That is too large");
-  try {
-    const b = JSON.parse(text || "{}");
-    return b && typeof b === "object" ? b : {};
-  } catch {
-    throw new HttpError(400, "Send JSON");
-  }
 }
 
 // ---- routes ------------------------------------------------------------------------------
@@ -216,6 +142,9 @@ async function route(request, env) {
     return json({ ok: true });
   }
 
+  const published = await handlePublish(request, env, url, path);
+  if (published) return published;
+
   throw new HttpError(404, "Not found");
 }
 
@@ -229,5 +158,10 @@ export default {
       console.error("unhandled", e && e.stack ? e.stack : e);
       return json({ error: "Something went wrong" }, 500);
     }
+  },
+
+  /** Cron: keep uploads moving and clear out old files even when nobody opens the console. */
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(sweep(env).catch((e) => console.error("sweep", e && e.stack ? e.stack : e)));
   },
 };

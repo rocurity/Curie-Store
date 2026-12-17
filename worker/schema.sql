@@ -25,3 +25,23 @@ CREATE TABLE IF NOT EXISTS installs (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (app_id, curie_id)
 );
+
+-- ===== Publishing =====
+CREATE TABLE IF NOT EXISTS uploads (
+  id TEXT PRIMARY KEY, curie_id TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
+  filename TEXT NOT NULL, size INTEGER NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS submissions (
+  id TEXT PRIMARY KEY, curie_id TEXT NOT NULL, username TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, target_app TEXT NOT NULL DEFAULT '', apk_upload TEXT NOT NULL,
+  icon_upload TEXT NOT NULL DEFAULT '', shot_uploads TEXT NOT NULL DEFAULT '[]', name TEXT NOT NULL DEFAULT '', category TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '',
+  app_id TEXT NOT NULL DEFAULT '', result_json TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS sub_user ON submissions (curie_id, created_at);
+
+CREATE TABLE IF NOT EXISTS budgets (
+  key TEXT NOT NULL, bucket INTEGER NOT NULL, n INTEGER NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (key, bucket)
+);

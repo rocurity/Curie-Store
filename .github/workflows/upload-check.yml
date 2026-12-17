@@ -1,6 +1,6 @@
 name: Check uploads
 
-# Runs when a developer publishes an app from the Curie Store dashboard.
+# Runs when a developer publishes an app from the Rocurity Store dashboard.
 # The store backend wakes this up (repository_dispatch). The checker never writes to this repo:
 # it only reads the uploaded APK and reports facts back to the store backend.
 on:

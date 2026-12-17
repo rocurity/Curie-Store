@@ -1,46 +1,9 @@
-// Runs the Worker locally (Miniflare + in-memory D1) against a fake Curie ID. No network needed.
-import { Miniflare, Response } from "miniflare";
-import { readFileSync } from "node:fs";
+// Store API checks (ratings, reviews, wishlist, installs) against fake Curie ID, B2 and GitHub. No network needed.
 import assert from "node:assert/strict";
+import { boot, runner } from "./harness.mjs";
 
-const USERS = {
-  "tok-alice-0000": { sub: "alice-id", name: "Alice", preferred_username: "alice" },
-  "tok-bob-000000": { sub: "bob-id", name: "Bob", preferred_username: "bob" },
-};
-const STORE = { apps: [{ id: "app.curie.notes" }, { id: "com.curie.hello" }] };
-
-const mf = new Miniflare({
-  modules: true,
-  scriptPath: "src/index.js",
-  modulesRules: [{ type: "ESModule", include: ["**/*.js"] }],
-  compatibilityDate: "2024-09-23",
-  d1Databases: { DB: "test-db" },
-  bindings: { CURIE_API: "https://curie-id.test", STORE_JSON_URL: "https://store.test/store.json" },
-  outboundService: async (req) => {
-    const u = new URL(req.url);
-    if (u.host === "curie-id.test" && u.pathname === "/oauth/userinfo") {
-      const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-      return USERS[t] ? Response.json(USERS[t]) : new Response("{}", { status: 401 });
-    }
-    if (u.host === "store.test") return Response.json(STORE);
-    return new Response("unexpected " + req.url, { status: 500 });
-  },
-});
-
-const db = await mf.getD1Database("DB");
-const schema = readFileSync("schema.sql", "utf8");
-for (const stmt of schema.split(/;\s*\n/).map((s) => s.replace(/^--.*$/gm, "").trim()).filter(Boolean)) await db.exec(stmt.replace(/\s+/g, " ") + ";");
-
-const call = async (method, path, { token, body } = {}) => {
-  const r = await mf.dispatchFetch("https://api.test" + path, {
-    method,
-    headers: { ...(token ? { Authorization: "Bearer " + token } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  return { status: r.status, data: await r.json().catch(() => ({})) };
-};
-let n = 0;
-const t = async (name, fn) => { await fn(); n++; console.log("  ok  " + name); };
+const { mf, call } = await boot();
+const { t, done } = runner();
 
 const A = "tok-alice-0000", B = "tok-bob-000000", NOTES = "app.curie.notes";
 
@@ -120,5 +83,5 @@ await t("delete rating", async () => {
 });
 await t("unknown route is 404 JSON", async () => assert.equal((await call("GET", "/nope")).data.error, "Not found"));
 
-console.log(`\n${n} checks passed`);
+done();
 await mf.dispose();

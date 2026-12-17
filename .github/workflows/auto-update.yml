@@ -34,7 +34,7 @@ jobs:
           python3 tools/submit.py --mode update --result "$RUNNER_TEMP/result.json" || true
           [ -s "$RUNNER_TEMP/result.json" ] || { echo "No result produced"; exit 1; }
           jq . "$RUNNER_TEMP/result.json"
-          git config user.name "curie-store[bot]"
+          git config user.name "rocurity-store[bot]"
           git config user.email "actions@users.noreply.github.com"
           git add store/store.json
           [ -d store/icons ] && git add store/icons || true

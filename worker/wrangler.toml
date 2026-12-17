@@ -6,10 +6,34 @@ compatibility_date = "2024-09-23"
 [[d1_databases]]
 binding = "DB"
 database_name = "rocurity-store"
-database_id = "e3e5172e-974f-4f37-8454-95a18187e265"
+database_id = "PASTE_DATABASE_ID_HERE"
 
 [vars]
 # Curie ID (already on Cloudflare). Tokens are checked against its /oauth/userinfo.
 CURIE_API = "https://curie-id.rocurity.workers.dev"
 # Used to refuse ratings for apps that are not in the store. Fails open if it cannot be fetched.
 STORE_JSON_URL = "https://rocurity.github.io/Curie-Store/store/store.json"
+
+# Where the store lives on GitHub (the repo keeps its current name for now).
+STORE_REPO = "rocurity/Curie-Store"
+STORE_FILE = "store/store.json"
+STORE_BRANCH = "main"
+STORE_SITE = "https://rocurity.github.io/Curie-Store/store/"
+
+# Publishing. A developer's first app waits for an admin's approval.
+REVIEW_NEW_DEVELOPERS = "true"
+# Backblaze B2 (private bucket).
+B2_ENDPOINT = "s3.REGION.backblazeb2.com"
+B2_REGION = "REGION"
+B2_BUCKET = "YOUR_BUCKET"
+# Store admins: comma separated Curie IDs (or usernames).
+ADMINS = "YOUR_CURIE_ID"
+
+# Secrets (never in this file): set with `npx wrangler secret put NAME`
+#   GITHUB_TOKEN      fine-grained token, Contents read+write on the store repo
+#   INTERNAL_SECRET   the SAME value that is saved as a GitHub secret (keep it, nothing to change on GitHub)
+#   B2_KEY_ID, B2_APP_KEY
+
+# Every 5 minutes: restart stuck uploads and delete old temporary files.
+[triggers]
+crons = ["*/5 * * * *"]

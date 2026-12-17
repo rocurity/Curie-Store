@@ -7,7 +7,7 @@
     "deploy": "wrangler deploy",
     "db:create": "wrangler d1 create rocurity-store",
     "db:init": "wrangler d1 execute rocurity-store --remote --file=schema.sql",
-    "test": "node test/run.mjs"
+    "test": "node test/run.mjs && node test/publish.mjs"
   },
   "devDependencies": {
     "miniflare": "^3.20240909.0",

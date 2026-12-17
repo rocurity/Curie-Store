@@ -1,95 +1,113 @@
-# Rocurity Store (formerly Curie Store): Curie ID + Cloudflare migration
+# Rocurity Store (formerly Curie Store): move to Curie ID + Cloudflare
+
+The whole store backend runs in one Cloudflare Worker, `rocurity-store-api`, with a D1 database.
+Sign-in everywhere is Curie ID (OAuth + PKCE).
 
 ## Status
 
 | Piece | Sign-in | Backend | State |
 |---|---|---|---|
-| Store website (`store/index.html`) | Curie ID OAuth (already was) | **Cloudflare Worker** `rocurity-store-api` | Done |
-| Android app | **Curie ID OAuth + PKCE** (was password login on Val Town) | **Cloudflare Worker** | Done, not compiled (see below) |
-| Developer portal (`dev/index.html`) | Still legacy Val Town login | Stats on Worker; **uploads/submissions still Val Town** | Blocked on the publish val source |
-| GitHub workflows (`upload-check`, `upload-publish`) | n/a | Still call Val Town via `STORE_API_URL` | Blocked on the publish val source |
+| Store website `store/` | Curie ID | Worker | Done |
+| Android app `android/` | Curie ID (client `app_2t9eb4e5pm3tr57hdva7`) | Worker | Done, **not compiled yet** |
+| Developer console `dev/` | Curie ID (client `app_48tnd4p643b7kseubm45`) | Worker | Done |
+| Publish backend (uploads, checks, review, publishing) | n/a | Worker | Done |
+| GitHub workflows `upload-check`, `upload-publish` | n/a | Worker, via the `STORE_API_URL` variable | Change one variable, no file edits |
 
-## What is in this folder
+Tested here: the Worker with 58 checks (`npm test`), and the console in headless Chromium (`test/console_signin.py`).
+Not tested here: the real Backblaze, GitHub and Curie ID services, and the Android build.
 
-    worker/            Cloudflare Worker + D1 (ratings, reviews, wishlist, installs)
-      src/index.js       the API (same routes and JSON as the Val Town store val)
-      schema.sql         D1 tables
-      test/run.mjs       20 checks, run with: npm install && npm test
-      scripts/import.mjs turns an export of the old data into SQL for D1
-    store/index.html   STORE_API -> Worker; hands Android sign-ins back to the app
-    dev/index.html     stats URL -> Worker (rest unchanged for now)
-    android/...        Net.kt, Auth.kt, MainActivity.kt, AndroidManifest.xml, build.gradle.kts
+## Files in this folder
 
-Copy these over the same paths in the repo.
+    worker/
+      src/index.js       router + store routes (ratings, reviews, wishlist, installs)
+      src/publish.js     publish engine (uploads, submissions, review, apps, self-test, cron sweep)
+      src/common.js      shared: errors, CORS, Curie ID token check
+      schema.sql         D1 tables (store + publishing)
+      wrangler.toml      settings and the 5-minute cron
+      scripts/import.mjs old ratings/wishlists/installs -> SQL
+      test/              run.mjs (store), publish.mjs (publishing, with fake B2 + GitHub), console_signin.py
+    store/index.html     website
+    dev/index.html       developer console
+    android/...          Net.kt, Auth.kt, MainActivity.kt, AndroidManifest.xml, build.gradle.kts
+    .github, tools, ...  rename only
 
-## Deploy
+Copy over the same paths in the repo.
 
-1. `cd worker && npm install && npx wrangler login`
-2. `npm run db:create`, paste the printed `database_id` into `wrangler.toml`
-3. `npm run db:init`
-4. `npx wrangler deploy`. It prints the Worker URL.
-   The code assumes `https://rocurity-store-api.rocurity.workers.dev` (same account subdomain as Curie ID).
-   If yours differs, change it in three places: `android/.../Net.kt` (`STORE_API`), `store/index.html` (`STORE_API`), `dev/index.html` (`CFG.STORE`).
-5. Optional, keeps old ratings: export the old data from Val Town in the format at the top of `scripts/import.mjs`, then
+## Cut-over, in order
+
+Do this when no upload is in progress (an upload that started on the previous backend cannot finish on the Worker).
+
+1. **Create the Worker and database**
+   `cd worker && npm install && npx wrangler login`
+   `npx wrangler d1 create rocurity-store`, then put the printed `database_id` in `wrangler.toml`
+   `npx wrangler d1 execute rocurity-store --remote --file=schema.sql`
+2. **Fill in `wrangler.toml`**: `B2_ENDPOINT`, `B2_REGION`, `B2_BUCKET` (same values as before), and `ADMINS`
+   (your Curie ID; comma separated for more).
+3. **Set the four secrets** (`npx wrangler secret put NAME`): `GITHUB_TOKEN`, `INTERNAL_SECRET`, `B2_KEY_ID`, `B2_APP_KEY`.
+4. `npx wrangler deploy`. Check the printed URL against the one in the code (see below).
+5. **Self-test** (checks Backblaze, GitHub, workflows, Curie ID):
+   `curl -H "x-internal-secret: YOUR_SECRET" https://rocurity-store-api.rocurity.workers.dev/internal/selftest`
+   Every check must say `"ok": true`. Fix what it names before going on.
+6. **Optional, keep old ratings**: export from the previous backend in the format at the top of `scripts/import.mjs`, then
    `node scripts/import.mjs export.json > import.sql && npx wrangler d1 execute rocurity-store --remote --file=import.sql`
-6. Commit and push `store/` and `dev/` (GitHub Pages), then rebuild the APK (`versionCode` is now 2).
+7. **Point GitHub at the Worker**: set the repository variable `STORE_API_URL` to the Worker URL
+   (Settings, Secrets and variables, Actions, Variables), or `gh variable set STORE_API_URL --body https://...`.
+8. **Register the console's redirect address** in Curie ID as exactly `https://rocurity.github.io/Curie-Store/dev/`.
+   (The Android and website clients use `https://rocurity.github.io/Curie-Store/store/`.)
+9. **Push** `store/` and `dev/` to the repo (GitHub Pages).
+10. **Try it**: sign in to the console, upload a small test APK, watch it go Checking, Publishing, Live. Then delete the test app.
+11. **Rebuild the APK** (`versionCode` 2).
+12. Switch off the previous backend.
 
-## How Android sign-in works now
+The Worker URL is assumed to be `https://rocurity-store-api.rocurity.workers.dev`. If `deploy` prints another one, change it in
+`android/.../Net.kt` (`STORE_API`), `store/index.html` (`STORE_API`) and `dev/index.html` (`CFG.PUBLISH` and `CFG.STORE`).
 
-1. App opens `curie-id.pages.dev/authorize.html` in the browser (client `app_2t9eb4e5pm3tr57hdva7` (Rocurity Store Android), PKCE, state starts with `app-`).
-2. Curie ID redirects to the store page, as it already does for the website.
-3. The store page sees `app-` in `state` and forwards the result to `rocuritystore://auth?...` (with an "Open Rocurity Store" button as a fallback).
-4. The app swaps the code for a token at `/oauth/token` and reads `/oauth/userinfo`.
+## What changed in behaviour
 
-The Android client is registered in Curie ID with the store page as its redirect address, so the code can only come back through that page.
-Anyone signed in with the old password login is signed out once and signs in again.
+| Before | Now (Worker) |
+|---|---|
+| Developer identity from Curie ID `/me` (`curieId` like `627507658c`) | `/oauth/userinfo` `sub`. **Assumed to be the same value**; app owners in `store.json` and `ADMINS` rely on it. |
+| Console password login with device approval | Curie ID sign-in page (OAuth + PKCE); console and store share one session |
+| Stuck uploads restarted only when someone opened the console | Also every 5 minutes by cron; old temporary files are cleaned up too |
+| CORS limited to `ALLOWED_ORIGINS` | Any page may call (Bearer tokens only, no cookies); `ALLOWED_ORIGINS` is no longer used |
+| Installs may have been counted per install | Counted once per person per app |
+| Submission history in the previous database | Starts empty. Apps and owners live in `store.json`, so nothing public is lost |
 
-## Assumptions to check
+Unchanged rules: 150/1/3 MB limits, 5 screenshots, 3 uploads in flight, per-user and global upload and GitHub-call budgets,
+a new developer's first app waits for an admin, updates must increase the version code and keep the signing key,
+temporary files are deleted after publishing.
 
-- Curie ID's `/oauth/userinfo` returns `sub`, `name`, `preferred_username` (the website already relies on these).
-- A person's `sub` equals their old `curieId`. If not, imported ratings and wishlists will not match anyone. Map the ids in the export.
-- Installs are now counted once per person per app. The Val Town version may have counted every install.
-- The Worker refuses ratings and wishlist entries for apps not in `store.json` (fails open if the file cannot be fetched).
-- The Android app was not compiled here (no Kotlin/Android SDK in this environment). `Auth.kt` was checked by hand against `Ui.kt`.
+## Android sign-in
 
-## What I still need for the rest
+1. App opens `curie-id.pages.dev/authorize.html` (client `app_2t9eb4e5pm3tr57hdva7`, PKCE, `state` starting `app-`).
+2. Curie ID redirects to the store page (the registered redirect address).
+3. The store page sees `app-` and forwards to `rocuritystore://auth?...` (with an "Open Rocurity Store" button as a fallback).
+4. The app swaps the code for a token at `/oauth/token`.
 
-The Val Town source for the publish val is not in the zip. It holds the upload, submission, approval, retry,
-`/internal/...` and `/selftest` logic, and it signs Backblaze upload links and starts the GitHub workflows.
-Send that source (and the Curie ID legacy val if the dev login still depends on it) and the same Worker gets
-those routes, the dev portal moves to Curie ID OAuth, and `STORE_API_URL` in the workflows points at Cloudflare.
-The dev portal login has to move together with the publish backend: the Val Town publish val checks the
-old tokens, so switching the portal's login alone would break uploads.
+People signed in with the old password login are signed out once.
 
-## Rename: Curie Store -> Rocurity Store
+## Rename: Curie Store to Rocurity Store
 
-Renamed: every visible name (website, developer console, Android app label and screens), the Worker (`rocurity-store-api`),
-the D1 database (`rocurity-store`), the sign-in return link (`rocuritystore://auth`), bot/user-agent names, docs and comments.
+Renamed: visible names, the Worker (`rocurity-store-api`), the database (`rocurity-store`), the app link scheme
+(`rocuritystore://`), bot and user-agent names, docs.
 
 Kept on purpose:
 
 | What | Why |
 |---|---|
-| Android `applicationId` / package `com.curie.store` | Changing it makes Android treat the app as a new one: installed copies stop updating, and the signed `com.curie.store` entry in `store.json` and its release tag would have to change too. |
-| "Curie ID" (name of the sign-in system) | It is a separate product and its sign-in pages say "Curie ID". |
-| "Curie Launcher", `.rcp` packages, `com.curie.hello`, `app.curie.notes` | They are the launcher/runtime and the apps in the store, not the store itself. |
-| GitHub repo name and Pages path `/Curie-Store/` | Renaming the repo changes the address (see below). |
-| `curie-session` browser storage key | Other pages on `rocurity.github.io` may share it; renaming would sign people out of those. |
+| Android `applicationId` `com.curie.store` | Changing it makes Android treat the app as a new one, so installed copies stop updating |
+| "Curie ID" | Separate product; its pages say Curie ID |
+| Curie Launcher, `.rcp`, `com.curie.hello`, `app.curie.notes` | Not the store itself |
+| GitHub repo `Curie-Store` and the `/Curie-Store/` page address | A rename changes the address (below) |
+| `curie-session` storage key | Other pages on `rocurity.github.io` may share it |
 
-### If you also rename the GitHub repo to `Rocurity-Store`
+If you also rename the GitHub repo to `Rocurity-Store`, change all of these together or sign-in and publishing break until
+they match: the redirect addresses of the three Curie ID clients, `STORE_BASE` (Net.kt), `STORE_JSON_URL`, `STORE_REPO` and
+`STORE_SITE` (wrangler.toml), and the `releases/download/...` links in `store.json`.
 
-The Pages address becomes `https://rocurity.github.io/Rocurity-Store/`. Then:
-1. In Curie ID, change the redirect address of **both** the website client and the Android client (`app_2t9eb4e5pm3tr57hdva7`) to `https://rocurity.github.io/Rocurity-Store/store/`.
-2. Change `STORE_BASE` in `Net.kt` and `STORE_JSON_URL` in `worker/wrangler.toml` to the new address.
-3. Every `releases/download/...Curie-Store...` link in `store/store.json` needs the new repo name (GitHub redirects old release links, but do not rely on that).
-Do these in one go, or sign-in breaks until they match.
+## Security
 
-## Curie ID clients
-
-| Client | ID | Redirect address |
-|---|---|---|
-| Website | `curie-store` (existing) | `https://rocurity.github.io/Curie-Store/store/` |
-| Android app | `app_2t9eb4e5pm3tr57hdva7` | `https://rocurity.github.io/Curie-Store/store/` |
-| Developer console | `app_48tnd4p643b7kseubm45` | `https://rocurity.github.io/Curie-Store/dev/` (must be registered as exactly this) |
-
-The console client is ready, but the console cannot use it until the publish backend moves (see above).
+The settings files in the zips you shared contain live keys (GitHub token, Backblaze key, internal secret). Only the
+setting names were read. Since step 3 sets new secrets anyway, create fresh ones then and revoke the old ones: a new GitHub
+token, a new Backblaze application key, and a new `INTERNAL_SECRET` (also update the `INTERNAL_SECRET` GitHub secret to
+match). Revoke the old ones after step 10.

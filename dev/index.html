@@ -92,7 +92,7 @@ dialog::backdrop{background:rgba(8,12,24,.6)}
 <div id="app"></div>
 <div id="toasts" aria-live="polite"></div>
 <script>
-const CFG={PUBLISH:'https://rocurity--56bf8ed8ca1f11f1a62d1607ee4eb77e.web.val.run',CURIE:'https://rocurity--40be21cebf4011f199401607ee4eb77e.web.val.run',STORE:'https://rocurity-store-api.rocurity.workers.dev',SIGNUP:'https://curie-id-c579e.web.app'};
+const CFG={PUBLISH:'https://rocurity-store-api.rocurity.workers.dev',STORE:'https://rocurity-store-api.rocurity.workers.dev',CURIE:'https://curie-id.rocurity.workers.dev',PAGES:'https://curie-id.pages.dev',CLIENT:'app_48tnd4p643b7kseubm45'};
 const MB=1048576,LIM={apk:150*MB,icon:1*MB,shot:3*MB},CATS=['tools','productivity','media','games','social','education','security'];
 const SENSITIVE=['CAMERA','RECORD_AUDIO','READ_SMS','SEND_SMS','RECEIVE_SMS','READ_CONTACTS','WRITE_CONTACTS','READ_CALL_LOG','CALL_PHONE','READ_PHONE_STATE','ACCESS_FINE_LOCATION','ACCESS_BACKGROUND_LOCATION','SYSTEM_ALERT_WINDOW','REQUEST_INSTALL_PACKAGES','BIND_ACCESSIBILITY_SERVICE','MANAGE_EXTERNAL_STORAGE','QUERY_ALL_PACKAGES','READ_EXTERNAL_STORAGE'];
 const STATUS={queued:'Checking',checking:'Checking',review:'Waiting for approval',publishing:'Publishing',live:'Live',failed:'Needs attention'};
@@ -115,7 +115,6 @@ function toast(msg,bad){const t=h('div',{class:'toast'+(bad?' bad':''),role:'sta
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
 const getSession=()=>{try{return JSON.parse(store.get('curie-session')||'null')}catch{return null}};
 const saveSession=v=>v?store.set('curie-session',JSON.stringify(v)):store.del('curie-session');
-const deviceId=()=>{let d=store.get('curieDeviceId');if(!d){d='curie-store-web-'+(crypto.randomUUID?crypto.randomUUID():Date.now()+Math.random().toString(16).slice(2));store.set('curieDeviceId',d)}return d};
 function tile(name,id,url,px){
   const x=hue(id||name),box=h('div',{class:'icon','aria-hidden':'true'},(name||'?')[0].toUpperCase());
   box.style.background=`linear-gradient(145deg,hsl(${x} 75% 58%),hsl(${(x+40)%360} 70% 42%))`;box.style.width=box.style.height=px+'px';
@@ -149,8 +148,7 @@ async function api(method,path,body){
   if(r.status===401){signOut('Your sign-in expired. Please sign in again.');throw new Error('Your sign-in expired.')}
   if(!r.ok)throw new Error(j.error||'Something went wrong');
   return j}
-async function capi(path,opts={}){const r=await fetch(CFG.CURIE+path,{cache:'no-store',...opts,headers:{'Content-Type':'text/plain',...(opts.headers||{})}});return{status:r.status,ok:r.ok,data:await r.json().catch(()=>({}))}}
-function signOut(note){S.me=null;saveSession(null);clearInterval(S.poll);S.apps=[];S.subs=[];render(note)}
+function signOut(note){const t=S.me&&S.me.token;if(t)fetch(CFG.CURIE+'/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+t}}).catch(()=>{});S.me=null;saveSession(null);clearInterval(S.poll);S.apps=[];S.subs=[];render(note)}
 
 async function loadAll(){
   const [apps,subs]=await Promise.all([api('GET','/apps?all=1'),api('GET','/submissions?all=1')]);
@@ -214,47 +212,36 @@ function dropZone({label,hint,accept,multiple,onFiles}){
 const catSelect=v=>{const s=h('select',{'aria-label':'Category'},CATS.map(c=>h('option',{value:c},cap(c))));s.value=CATS.includes(v)?v:'tools';return s};
 function counted(el,max){const c=h('span',{class:'count'},'');const upd=()=>{c.textContent=el.value.length+'/'+max};el.addEventListener('input',upd);upd();return c}
 
-// ---------- Curie ID sign-in ----------
+// ---------- Curie ID sign-in (OAuth + PKCE, same as the store page) ----------
+const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const rndU=n=>b64u(crypto.getRandomValues(new Uint8Array(n)));
+const s256=async t=>b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)));
+/* Must match the redirect address registered for this app in Curie ID exactly. */
+const REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
+async function startSignIn(){
+  const verifier=rndU(48),state=rndU(16);
+  sessionStorage.setItem('rocurityConsole',JSON.stringify({verifier,state}));
+  const u=new URL(CFG.PAGES+'/authorize.html');
+  u.search=new URLSearchParams({client_id:CFG.CLIENT,redirect_uri:REDIRECT,code_challenge:await s256(verifier),code_challenge_method:'S256',state}).toString();
+  location.href=u.toString()}
+async function finishSignIn(code,state){
+  const saved=JSON.parse(sessionStorage.getItem('rocurityConsole')||'null');
+  sessionStorage.removeItem('rocurityConsole');
+  if(!code)throw new Error('Sign-in failed. Please try again.');
+  if(!saved||saved.state!==state)throw new Error('This sign-in did not start from this page. Please try again.');
+  const t=await fetch(CFG.CURIE+'/oauth/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({grant_type:'authorization_code',code,redirect_uri:REDIRECT,client_id:CFG.CLIENT,code_verifier:saved.verifier})})
+    .then(r=>r.json().then(d=>({ok:r.ok,d})));
+  if(!t.ok||!t.d.access_token)throw new Error(t.d.error_description||'Sign-in failed');
+  const me=await fetch(CFG.CURIE+'/oauth/userinfo',{headers:{Authorization:'Bearer '+t.d.access_token}}).then(r=>r.json());
+  const v={token:t.d.access_token,curieId:me.sub,displayName:me.name,username:me.preferred_username};
+  saveSession(v);return v}
 function signInView(note){
-  const wrap=h('div',{class:'wrap signin'});
-  const draw=(...kids)=>{wrap.replaceChildren(h('div',{class:'brand'},'Rocurity Developers'),...kids)};
-  const form=()=>{
-    const id=h('input',{type:'text',placeholder:'Curie ID or username',autocomplete:'username',autocapitalize:'none','aria-label':'Curie ID or username'});
-    const pw=h('input',{type:'password',placeholder:'Password',autocomplete:'current-password','aria-label':'Password'});
-    const err=h('div',{class:'err',role:'alert'},note||''),go=h('button',{class:'primary',style:{width:'100%',marginTop:'14px'}},'Sign in');
-    const run=async()=>{
-      const ident=id.value.trim().toLowerCase();if(!ident||!pw.value){err.textContent='Enter your Curie ID or username, and password';return}
-      go.disabled=true;go.textContent='Signing in';err.textContent='';
-      try{const r=await capi('/login',{method:'POST',body:JSON.stringify({identifier:ident,password:pw.value,deviceId:deviceId()})});pw.value='';
-        if(r.status===202)return wait(r.data);if(!r.ok)throw new Error(r.data.error||'Sign-in failed');await finish(r.data)}
-      catch(e){err.textContent=e.message;go.disabled=false;go.textContent='Sign in'}};
-    go.onclick=run;pw.onkeydown=e=>{if(e.key==='Enter')run()};
-    draw(h('h1',{style:{margin:'18px 0'}},'Sign in with Curie ID'),id,h('div',{style:{height:'10px'}}),pw,err,go,
-      h('p',{class:'sub',style:{textAlign:'center',marginTop:'16px'}},h('a',{href:CFG.SIGNUP,rel:'noopener'},'Create a Curie ID')))};
-  let alive=true,done=false;
-  const finish=async d=>{if(done)return;done=true;alive=false;
-    let me={token:d.accessToken,curieId:d.curieId};
-    try{const r=await capi('/me',{headers:{Authorization:'Bearer '+d.accessToken}});if(r.ok){me.displayName=r.data.displayName;me.username=r.data.username}}catch{}
-    S.me=me;saveSession(me);render()};
-  const wait=info=>{
-    const err=h('div',{class:'err',role:'alert'});
-    draw(h('h1',{style:{margin:'18px 0'}},'Approve sign-in'),h('div',{class:'spin'}),h('p',{class:'sub'},'Approve this sign-in on a device where you are already signed in to Curie ID.'),err,
-      info.emailFallback?h('button',{class:'ghost',style:{width:'100%',marginTop:'12px'},onclick:()=>email(info)},'Email me a code instead'):'');
-    if(info.autoEmail){email(info);return}
-    const t0=Date.now();
-    const poll=async()=>{if(!alive||!wrap.isConnected)return;
-      try{const r=await capi('/login/status/'+info.approvalId);if(r.data.status==='approved')return finish(r.data);if(r.data.status==='denied'){err.textContent='The sign-in was denied or expired.';return}}catch{}
-      if(Date.now()-t0>300000){err.textContent='The request expired. Reload and try again.';return}setTimeout(poll,2500)};poll()};
-  const email=async info=>{
-    const code=h('input',{type:'text',placeholder:'6-digit code',inputmode:'numeric',autocomplete:'one-time-code',maxlength:'6','aria-label':'Code'});
-    const err=h('div',{class:'err',role:'alert'}),msg=h('p',{class:'sub'},'Sending code'),btn=h('button',{class:'primary',style:{width:'100%'}},'Verify');
-    draw(h('h1',{style:{margin:'18px 0'}},'Enter code'),msg,code,err,btn);
-    const s=await capi('/login/email-code/send',{method:'POST',body:JSON.stringify({approvalId:info.approvalId})}).catch(()=>null);
-    msg.textContent=s&&s.ok?'We sent a code to '+(s.data.maskedEmail||'your email'):(s&&s.data.error)||'Could not send the code';
-    const go=async()=>{btn.disabled=true;err.textContent='';const r=await capi('/login/email-code/verify',{method:'POST',body:JSON.stringify({approvalId:info.approvalId,code:code.value.trim()})}).catch(()=>null);
-      if(r&&r.ok)return finish(r.data);err.textContent=(r&&r.data.error)||'Could not verify the code';btn.disabled=false};
-    btn.onclick=go;code.onkeydown=e=>{if(e.key==='Enter')go()}};
-  form();return wrap}
+  const err=h('div',{class:'err',role:'alert'},note||''),go=h('button',{class:'primary',style:{width:'100%',marginTop:'14px'}},'Continue with Curie ID');
+  go.onclick=()=>{go.disabled=true;go.textContent='Opening Curie ID';startSignIn().catch(()=>{err.textContent='Could not start sign-in';go.disabled=false;go.textContent='Continue with Curie ID'})};
+  return h('div',{class:'wrap signin'},h('div',{class:'brand'},'Rocurity Developers'),h('h1',{style:{margin:'18px 0'}},'Sign in with Curie ID'),
+    h('p',{class:'sub'},'You sign in on Curie ID\'s own page and come straight back here.'),err,go,
+    h('p',{class:'sub',style:{textAlign:'center',marginTop:'16px'}},h('a',{href:CFG.PAGES,rel:'noopener'},'Create a Curie ID')))}
 
 // ---------- layout ----------
 function shell(content){
@@ -437,9 +424,15 @@ async function render(note){
   app.replaceChildren(shell(h('div',{})));await route()}
 window.addEventListener('hashchange',route);
 (async function boot(){
-  const s=getSession();
-  if(s&&s.token){try{const r=await capi('/me',{headers:{Authorization:'Bearer '+s.token}});if(r.ok){S.me={...s,displayName:r.data.displayName||s.displayName,username:r.data.username||s.username}}else{saveSession(null)}}catch{S.me=s}}
-  render(!S.me&&s?'Your sign-in expired. Please sign in again.':'')})();
+  const q=new URLSearchParams(location.search);let note='';
+  if(q.get('code')||q.get('error')){
+    history.replaceState(null,'',location.pathname+location.hash);   /* drop the one-time code from the address bar */
+    try{const oerr=q.get('error_description')||q.get('error');if(oerr)throw new Error(oerr);S.me=await finishSignIn(q.get('code'),q.get('state'))}catch(e){note=e.message}}
+  if(!S.me){const s=getSession();
+    if(s&&s.token){try{const r=await fetch(CFG.CURIE+'/oauth/userinfo',{headers:{Authorization:'Bearer '+s.token}});
+      if(r.ok){const d=await r.json();S.me={...s,curieId:d.sub||s.curieId,displayName:d.name||s.displayName,username:d.preferred_username||s.username}}
+      else{saveSession(null);note=note||'Your sign-in expired. Please sign in again.'}}catch{S.me=s}}}
+  render(note)})();
 </script>
 </body>
 </html>
