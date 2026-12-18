@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-14",
+  "updated": "2026-12-18",
   "apps": [
     {
       "id": "com.curie.store",
@@ -170,25 +170,6 @@
       ],
       "source": "upload",
       "debug": true
-    },
-    {
-      "id": "com.curie.hello",
-      "name": "Hello Curie",
-      "author": "Curie",
-      "category": "tools",
-      "type": "rcp",
-      "description": "Sample Curie app: input, counter and file save/load.",
-      "latest": {
-        "version": "1.0.1",
-        "rcpUrl": "apps/com.curie.hello-1.0.1.rcp",
-        "sha256": "f608d6921445df85a8cd3f5468d063f0a79dd632cd60a527878b570587026182",
-        "sizeBytes": 2028,
-        "permissions": [
-          "storage"
-        ],
-        "certSha256": "unsigned",
-        "notes": ""
-      }
     },
     {
       "id": "app.curie.notes",
