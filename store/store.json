@@ -170,25 +170,6 @@
       ],
       "source": "upload",
       "debug": true
-    },
-    {
-      "id": "app.curie.notes",
-      "name": "Curie Notes",
-      "author": "Curie",
-      "category": "tools",
-      "type": "rcp",
-      "description": "Colourful notes and to-do list.",
-      "latest": {
-        "version": "1.0.0",
-        "rcpUrl": "apps/app.curie.notes-1.0.0.rcp",
-        "sha256": "c367b9f6e026394dbe508fd45a0288b7d94d739ec796f5df28dbbdacf0256435",
-        "sizeBytes": 13781,
-        "permissions": [
-          "storage"
-        ],
-        "certSha256": "unsigned",
-        "notes": ""
-      }
     }
   ]
 }
